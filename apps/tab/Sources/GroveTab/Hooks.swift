@@ -25,24 +25,22 @@ enum Terminals {
   @MainActor static func focus(_ tty: String) -> Bool {
     run(tty, "focus target")
   }
+}
 
-  static func claudeProcess(on tty: String) -> pid_t? {
-    let output = Pipe()
-    let ps = Process()
-    ps.executableURL = URL(fileURLWithPath: "/bin/ps")
-    ps.arguments = ["-t", tty, "-o", "pid=,comm="]
-    ps.standardOutput = output
-    guard (try? ps.run()) != nil else { return nil }
-    ps.waitUntilExit()
-    let lines = String(decoding: output.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self).split(separator: "\n")
-    let line = lines.first { $0.split(separator: " ").last.map { $0 == "claude" || $0.hasSuffix("/claude") } ?? false }
-    return line.flatMap { $0.split(separator: " ").first }.flatMap { pid_t($0) }
+final class TitleCache: @unchecked Sendable {
+  private var entries: [String: (size: Int, title: String?)] = [:]
+  private let lock = NSLock()
+
+  /// A title is only re-read while the head it comes from can still change.
+  func get(_ path: String, size: Int) -> String?? {
+    lock.withLock {
+      guard let entry = entries[path], entry.size == size || entry.size >= 1 << 20 else { return nil }
+      return .some(entry.title)
+    }
   }
 
-  /// Ends the Claude Code process in that terminal. Its conversation is already on disk, so `claude --resume` picks it up.
-  static func end(_ tty: String) -> Bool {
-    guard let pid = claudeProcess(on: tty) else { return false }
-    return kill(pid, SIGTERM) == 0
+  func set(_ path: String, size: Int, title: String?) {
+    lock.withLock { entries[path] = (size, title) }
   }
 }
 
@@ -78,6 +76,28 @@ enum Transcript {
   }
 
   /// What the session is doing now: its latest step, or the first line of what it last said.
+  private static let titles = TitleCache()
+
+  /// The title Claude Code gives a conversation, read from the head of its transcript.
+  static func title(session: String) -> String? {
+    guard let path = path(session: session) else { return nil }
+    let size = (try? FileManager.default.attributesOfItem(atPath: path)[.size] as? Int) ?? 0
+    if let cached = titles.get(path, size: size) { return cached }
+    guard let handle = FileHandle(forReadingAtPath: path) else { return nil }
+    defer { try? handle.close() }
+    let head = String(decoding: (try? handle.read(upToCount: 1 << 20)) ?? Data(), as: UTF8.self)
+    var title: String?
+    for line in head.split(separator: "\n") where line.count < 4096 && line.contains(#""type":"ai-title""#) {
+      if let object = try? JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any],
+        let value = object["aiTitle"] as? String, !value.isEmpty
+      {
+        title = value
+      }
+    }
+    titles.set(path, size: size, title: title)
+    return title
+  }
+
   static func activity(session: String) -> String? {
     guard let path = path(session: session), let last = items(lines: tail(path).suffix(40)).last, last.role != .user else { return nil }
     return last.text.split(separator: "\n").first.map(String.init)

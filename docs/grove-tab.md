@@ -96,7 +96,7 @@ Claude Code session ──hook──▶ grove-hook (tiny client) ──unix sock
                                    └────────── decision JSON ─────────────┘
 ```
 
-Grove.app listens on a Unix socket at `~/.grove/tab.sock` (mode 0600). Hooks are installed by `node apps/cli/scripts/install.mjs --tab` (opt-in), each with an explicit timeout:
+Grove.app listens on a Unix socket at `~/.grove/tab.sock` (mode 0600). Hooks are written by Grove's own setup window when the user presses Connect, each with an explicit timeout. Built so far: PermissionRequest, Stop and UserPromptSubmit. The rest of this table is the plan:
 
 | Event | Purpose | Blocking |
 | --- | --- | --- |
@@ -107,7 +107,7 @@ Grove.app listens on a Unix socket at `~/.grove/tab.sock` (mode 0600). Hooks are
 | Notification | `idle_prompt`, `elicitation_dialog`: attention only | No |
 | SessionStart / SessionEnd | Registered with hooks loaded; drives "watch only" | No |
 
-The roster comes from `grove agents --json` on a timer. A request maps to a row by `session_id` through the thread registry. If the app is not running or anything errors, `grove-hook` exits 0 with no output within 200 ms: it never denies and never hangs.
+The roster comes from Claude Code's own registry, `~/.claude/sessions/<pid>.json` (pid, session, folder, busy or idle), joined with `ps` to keep only live processes that own a terminal. It needs no CLI. A request maps to a row by the terminal it came from. If the app is not running or anything errors, `grove-hook` exits 0 with no output within 200 ms: it never denies and never hangs.
 
 ## Security
 

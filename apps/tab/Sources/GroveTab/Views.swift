@@ -68,6 +68,8 @@ struct PanelView: View {
       .help("New Session")
       .accessibilityLabel("New Session")
       Menu {
+        Button("Set Up Grove…") { store.openSetup() }
+        Divider()
         Button("Quit Grove") { NSApp.terminate(nil) }
       } label: {
         Image(systemName: "ellipsis.circle")

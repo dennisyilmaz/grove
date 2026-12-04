@@ -33,6 +33,7 @@ struct AgentRow: Identifiable, Equatable {
   var claudeSession: String?
   var idleSeconds: Int?
   var activity: String?
+  var pid: Int32? = nil
 
   var now: String { state == .working ? activity ?? line : line }
 }
@@ -187,6 +188,7 @@ final class Store: ObservableObject {
   @Published var shellRuns: [String: [ShellRun]] = [:]
   var authenticating = false
   var dismissPanel: () -> Void = {}
+  var openSetup: () -> Void = {}
 
   var responders: [String: (String) -> Void] = [:]
   var typeIntoTerminal: (String, String) -> Bool = Terminals.type
@@ -248,7 +250,7 @@ final class Store: ObservableObject {
       drop(sessionID: id)
       persist()
     } else if let row = adopted.first(where: { $0.id == id }) {
-      guard Terminals.end(row.id) else {
+      guard let pid = row.pid, kill(pid, SIGTERM) == 0 else {
         deliveryError = "Could not find Claude in \(row.name)'s terminal."
         return
       }

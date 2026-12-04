@@ -104,6 +104,51 @@ final class DiffTests: XCTestCase {
   }
 }
 
+final class HookSettingsTests: XCTestCase {
+  func file(_ text: String?) throws -> URL {
+    let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString).appendingPathComponent("settings.json")
+    try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+    if let text { try Data(text.utf8).write(to: url) }
+    return url
+  }
+
+  func hooks(_ url: URL) throws -> [String: Any] {
+    try (JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])?["hooks"] as? [String: Any] ?? [:]
+  }
+
+  func testConnectKeepsOtherHooksAndSettings() throws {
+    let url = try file(#"{"model":"opus","hooks":{"Stop":[{"hooks":[{"type":"command","command":"say done"}]}]}}"#)
+    try HookSettings.write("/Applications/Grove.app/Contents/MacOS/Grove", to: url)
+    XCTAssertEqual(HookSettings.installed(in: url), "/Applications/Grove.app/Contents/MacOS/Grove")
+    let stop = try hooks(url)["Stop"] as? [Any]
+    XCTAssertEqual(stop?.count, 2)
+    XCTAssertEqual((try JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])?["model"] as? String, "opus")
+    XCTAssertTrue(FileManager.default.fileExists(atPath: url.appendingPathExtension("grove-backup").path))
+  }
+
+  func testReconnectReplacesTheOldPathInsteadOfAddingAnother() throws {
+    let url = try file(nil)
+    try HookSettings.write("/Users/a/Downloads/Grove.app/Contents/MacOS/Grove", to: url)
+    try HookSettings.write("/Applications/Grove.app/Contents/MacOS/Grove", to: url)
+    for event in HookSettings.events { XCTAssertEqual((try hooks(url)[event] as? [Any])?.count, 1, event) }
+    XCTAssertEqual(HookSettings.installed(in: url), "/Applications/Grove.app/Contents/MacOS/Grove")
+  }
+
+  func testDisconnectRemovesOnlyGrove() throws {
+    let url = try file(#"{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"say done"}]}]}}"#)
+    try HookSettings.write("/Applications/Grove.app/Contents/MacOS/Grove", to: url)
+    try HookSettings.write(nil, to: url)
+    XCTAssertNil(HookSettings.installed(in: url))
+    XCTAssertEqual(Array(try hooks(url).keys), ["Stop"])
+  }
+
+  func testBrokenSettingsAreLeftAlone() throws {
+    let url = try file("{ not json")
+    XCTAssertThrowsError(try HookSettings.write("/Applications/Grove.app/Contents/MacOS/Grove", to: url))
+    XCTAssertEqual(try String(contentsOf: url, encoding: .utf8), "{ not json")
+  }
+}
+
 @MainActor
 final class ApprovalPlacementTests: XCTestCase {
   let screen = NSRect(x: 0, y: 0, width: 1600, height: 1000)
@@ -315,10 +360,26 @@ final class StoreTests: XCTestCase {
     XCTAssertTrue(store.loadSaved().isEmpty)
   }
 
-  func testRosterDecoding() {
-    let data = Data(#"{"live":[{"tty":"ttys001","repo":"web","title":"fix nav","idleSeconds":3},{"tty":"ttys002","repo":"api"}]}"#.utf8)
-    let rows = Roster.rows(from: data)
-    XCTAssertEqual(rows.map(\.state), [.working, .finished])
-    XCTAssertEqual(rows[1].line, "Untitled session")
+  func testRosterListsOnlyLiveTerminalSessions() throws {
+    let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    let records = [
+      #"{"pid":11,"sessionId":"a","cwd":"/w/web","kind":"interactive","status":"busy","startedAt":2,"statusUpdatedAt":99000}"#,
+      #"{"pid":12,"sessionId":"b","cwd":"/w/api","kind":"interactive","status":"idle","startedAt":1,"statusUpdatedAt":40000}"#,
+      #"{"pid":13,"sessionId":"c","cwd":"/w/gone","kind":"interactive","status":"idle"}"#,
+      #"{"pid":14,"sessionId":"d","cwd":"/w/sdk","kind":"sdk","status":"busy"}"#,
+    ]
+    for (index, record) in records.enumerated() {
+      try Data(record.utf8).write(to: folder.appendingPathComponent("\(index).json"))
+    }
+    try Data("not json".utf8).write(to: folder.appendingPathComponent("junk.json"))
+    let rows = Roster.rows(
+      records: Roster.records(in: folder), terminals: [11: "ttys001", 12: "ttys002", 14: "ttys004"],
+      now: Date(timeIntervalSince1970: 100))
+    XCTAssertEqual(rows.map(\.id), ["ttys002", "ttys001"])
+    XCTAssertEqual(rows.map(\.name), ["api", "web"])
+    XCTAssertEqual(rows.map(\.state), [.finished, .working])
+    XCTAssertEqual(rows.map(\.idleSeconds), [60, 1])
+    XCTAssertEqual(rows.map(\.pid), [12, 11])
   }
 }

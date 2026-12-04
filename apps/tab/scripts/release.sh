@@ -1,0 +1,40 @@
+#!/bin/zsh
+# Publishes Grove <version> to GitHub Releases as a notarized Grove.dmg.
+# Needs a Developer ID certificate and notary credentials saved by `xcrun notarytool store-credentials grove`.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+version=${1:?usage: scripts/release.sh <version>, for example 0.1.0}
+profile=${GROVE_NOTARY_PROFILE:-grove}
+if ! xcrun notarytool history --keychain-profile "$profile" >/dev/null 2>&1; then
+  echo "No notary credentials named '$profile'. Save them once with:"
+  echo "  xcrun notarytool store-credentials $profile --apple-id <your Apple ID> --team-id <your team ID>"
+  exit 1
+fi
+if [[ -n "$(git status --porcelain -- . ../../README.md)" ]]; then
+  echo "Commit your changes first: the release is tagged on the pushed commit."
+  exit 1
+fi
+GROVE_VERSION=$version scripts/bundle.sh
+identity=$(security find-identity -v -p codesigning | awk -F'"' '/Developer ID Application/ {print $2; exit}')
+work=.build/release-$version
+rm -rf "$work" && mkdir -p "$work/disk"
+
+ditto -c -k --keepParent .build/Grove.app "$work/Grove.zip"
+xcrun notarytool submit "$work/Grove.zip" --keychain-profile "$profile" --wait
+xcrun stapler staple .build/Grove.app
+
+cp -R .build/Grove.app "$work/disk/Grove.app"
+ln -s /Applications "$work/disk/Applications"
+hdiutil create -volname Grove -srcfolder "$work/disk" -ov -format UDZO "$work/Grove.dmg"
+codesign --force --timestamp --sign "$identity" "$work/Grove.dmg"
+xcrun notarytool submit "$work/Grove.dmg" --keychain-profile "$profile" --wait
+xcrun stapler staple "$work/Grove.dmg"
+
+spctl --assess --type execute -vv .build/Grove.app
+spctl --assess --type open --context context:primary-signature -vv "$work/Grove.dmg"
+
+git push origin HEAD
+gh release create "v$version" "$work/Grove.dmg" --target "$(git rev-parse HEAD)" --title "Grove $version" --notes "Download Grove.dmg, open it, and drag Grove to Applications. Then open Grove: it walks you through the rest.
+
+Requires macOS 26 and a signed-in Claude Code."
+echo "https://github.com/$(gh repo view --json nameWithOwner -q .nameWithOwner)/releases/tag/v$version"

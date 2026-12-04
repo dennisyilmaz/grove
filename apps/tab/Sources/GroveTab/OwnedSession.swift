@@ -3,7 +3,6 @@ import FoundationModels
 
 enum Shell {
   static let claudePath: String? = resolve("claude")
-  static let grovePath: String? = resolve("grove")
 
   static let environment: [String: String] = {
     var environment = ProcessInfo.processInfo.environment
@@ -301,44 +300,64 @@ enum Estimator {
   }
 }
 
+/// Every interactive Claude Code in a terminal, from Claude Code's own registry in ~/.claude/sessions.
 enum Roster {
-  struct Listing: Decodable {
-    struct Entry: Decodable {
-      let tty: String
-      let repo: String
-      let title: String?
-      let idleSeconds: Int?
-      let session: String?
-    }
-    let live: [Entry]
+  struct Record: Decodable {
+    let pid: Int32
+    let sessionId: String?
+    let cwd: String
+    let kind: String?
+    let status: String?
+    let startedAt: Double?
+    let updatedAt: Double?
+    let statusUpdatedAt: Double?
   }
+
+  static let folder = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".claude/sessions")
 
   static func fetch() async -> [AgentRow] {
-    guard let grove = Shell.grovePath else { return [] }
-    return await Task.detached {
-      let process = Process()
-      process.executableURL = URL(fileURLWithPath: grove)
-      process.arguments = ["agents", "--json"]
-      process.environment = Shell.environment
-      let out = Pipe()
-      process.standardOutput = out
-      process.standardError = FileHandle.nullDevice
-      guard (try? process.run()) != nil else { return [] }
-      let data = out.fileHandleForReading.readDataToEndOfFile()
-      process.waitUntilExit()
-      return rows(from: data)
-    }.value
+    await Task.detached { rows(records: records(in: folder), terminals: terminals(), now: Date()) }.value
   }
 
-  static func rows(from data: Data) -> [AgentRow] {
-    guard let listing = try? JSONDecoder().decode(Listing.self, from: data) else { return [] }
-    return listing.live.map { entry in
-      let active = (entry.idleSeconds ?? .max) < 20
-      let activity = active ? entry.session.flatMap(Transcript.activity) : nil
-      return AgentRow(
-        id: entry.tty, name: entry.repo, line: entry.title ?? "Untitled session",
-        state: active ? .working : .finished, owned: false, claudeSession: entry.session, idleSeconds: entry.idleSeconds,
-        activity: activity)
+  static func records(in folder: URL) -> [Record] {
+    let files = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
+    return files.filter { $0.pathExtension == "json" }.compactMap { try? JSONDecoder().decode(Record.self, from: Data(contentsOf: $0)) }
+  }
+
+  /// Claude processes that own a terminal, by pid. A record whose pid is not here has exited or was reused.
+  static func terminals() -> [Int32: String] {
+    let ps = Process()
+    ps.executableURL = URL(fileURLWithPath: "/bin/ps")
+    ps.arguments = ["-axo", "pid=,tty=,comm="]
+    let out = Pipe()
+    ps.standardOutput = out
+    guard (try? ps.run()) != nil else { return [:] }
+    let text = String(decoding: out.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+    ps.waitUntilExit()
+    var result: [Int32: String] = [:]
+    for line in text.split(separator: "\n") {
+      let parts = line.split(separator: " ", omittingEmptySubsequences: true)
+      guard parts.count >= 3, let pid = Int32(parts[0]), parts[1] != "??",
+        parts[2...].joined(separator: " ").hasSuffix("claude")
+      else { continue }
+      result[pid] = String(parts[1])
     }
+    return result
+  }
+
+  static func rows(records: [Record], terminals: [Int32: String], now: Date) -> [AgentRow] {
+    records
+      .filter { ($0.kind ?? "interactive") == "interactive" && terminals[$0.pid] != nil }
+      .sorted { ($0.startedAt ?? 0) < ($1.startedAt ?? 0) }
+      .map { record in
+        let busy = record.status == "busy"
+        let changed = (record.statusUpdatedAt ?? record.updatedAt).map { max(0, Int(now.timeIntervalSince1970 - $0 / 1000)) }
+        let session = record.sessionId
+        return AgentRow(
+          id: terminals[record.pid] ?? "", name: URL(fileURLWithPath: record.cwd).lastPathComponent,
+          line: session.flatMap(Transcript.title) ?? "Untitled session", state: busy ? .working : .finished, owned: false,
+          claudeSession: session, idleSeconds: changed, activity: busy ? session.flatMap(Transcript.activity) : nil,
+          pid: record.pid)
+      }
   }
 }

@@ -23,18 +23,18 @@ It runs on your own Claude Code install and subscription. There is no API key an
 
 ## Install
 
-Requires macOS 26, Xcode 26 or later, and a signed-in [Claude Code](https://claude.com/claude-code).
+1. Download **[Grove.dmg](https://github.com/dennisyilmaz/grove/releases/latest/download/Grove.dmg)**.
+2. Open it and drag Grove to Applications.
+3. Open Grove. A short setup checks for Claude Code, connects your terminal sessions, and can
+   start Grove when you log in.
 
-```sh
-apps/tab/scripts/bundle.sh --install   # builds, signs, copies to ~/Applications, adds the hooks
-open ~/Applications/Grove.app
-```
+Requires macOS 26 and a signed-in [Claude Code](https://claude.com/claude-code). Grove is signed
+and notarized by Apple, and runs on Apple Silicon and Intel.
 
-The hooks are what let Grove answer permission prompts from sessions in your own terminals. They
-go in `~/.claude/settings.json`, with a backup beside it, and do nothing while Grove is closed.
-Remove them with `node apps/tab/scripts/install-hooks.mjs <path to Grove> --remove`.
+Connecting terminal sessions adds three hooks to `~/.claude/settings.json`, with a backup beside
+it. They do nothing while Grove is closed. Disconnect them from Grove's setup (… menu, Set Up Grove).
 
-The command line tool needs Node 24 and pnpm:
+The optional `grove` command line tool needs Node 24 and pnpm:
 
 ```sh
 pnpm install && pnpm build
@@ -52,11 +52,13 @@ node apps/cli/scripts/install.mjs   # links ~/.local/bin/grove and installs its 
 ## Development
 
 ```sh
-cd apps/tab && swift test                       # unit tests
-Grove --smoke <folder>          # a session Grove runs, end to end, on real Claude Code
-Grove --smoke-hooks <folder>    # a terminal-style session reaching Grove through hooks
-pnpm test                                       # command line tool tests
-pnpm check                                      # lint and typecheck
+cd apps/tab && swift test        # unit tests
+apps/tab/scripts/bundle.sh       # signed, universal .build/Grove.app; --install copies and opens it
+Grove --smoke <folder>           # a session Grove runs, end to end, on real Claude Code
+Grove --smoke-hooks <folder>     # a terminal-style session reaching Grove through hooks
+apps/tab/scripts/release.sh 0.1.0  # notarized Grove.dmg on GitHub Releases
+pnpm test                        # command line tool tests
+pnpm check                       # lint and typecheck
 ```
 
 [AGENTS.md](AGENTS.md) has the rules for agents working in this repository.

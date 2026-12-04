@@ -16,6 +16,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
   private var statusItem: NSStatusItem!
   private var hotKey: EventHotKeyRef?
   private let hooks = HookServer()
+  private let setup = SetupWindow()
   private var watching: AnyCancellable?
   private var lastBlocking = 0
   static let margin: CGFloat = 28
@@ -56,7 +57,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     ]
     Task.detached {
       _ = Shell.claudePath
-      _ = Shell.grovePath
       _ = Shell.environment
     }
     watching = store.objectWillChange.receive(on: RunLoop.main).sink { [weak self] in self?.refresh() }
@@ -66,6 +66,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
       store.startSession(in: URL(fileURLWithPath: launch[index + 1]), mode: "default")?.send(launch[index + 2])
     }
     refresh()
+    store.openSetup = { [weak self] in self?.setup.show() }
+    if SetupWindow.needed { setup.show() }
     Task {
       while true {
         store.adopted = await Roster.fetch()
@@ -287,7 +289,7 @@ enum Smoke {
     let marker = directory.appendingPathComponent("smoke.txt")
     try? FileManager.default.removeItem(at: marker)
     guard let session = store.startSession(in: directory) else {
-      check("start", false, "claude not found")
+      check("start", false, Shell.claudePath == nil ? "claude not found" : "could not start claude in \(directory.path)")
       return false
     }
     session.send("Run exactly this Bash command: echo grove > smoke.txt . Then reply with only this sentence: Which colour do you prefer?")
@@ -331,9 +333,9 @@ enum Smoke {
         check("end removes the agent", await wait(10) { resumed.state == .ended && store.sessions.isEmpty && store.cards.isEmpty && store.loadSaved().isEmpty })
       }
     }
-    let terminals = await Roster.fetch()
-    let found = terminals.filter { Terminals.claudeProcess(on: $0.id) != nil }.count
-    check("terminal Claude processes found", found == terminals.count, "\(found) of \(terminals.count)")
+    let listed = await Roster.fetch()
+    let running = Set(Roster.terminals().values)
+    check("every terminal Claude listed", Set(listed.map(\.id)) == running, "\(listed.count) listed, \(running.count) running")
     return passed
   }
 }
@@ -479,6 +481,8 @@ enum Render {
       png(ApprovalView(store: store, snapshot: card, context: context, open: {}), size: NSSize(width: 628, height: height), to: directory.appendingPathComponent("case-\(name).png"))
     }
     png(PanelView(store: store), size: NSSize(width: 400, height: 640), to: directory.appendingPathComponent("panel-conversation.png"))
+    png(SetupView(model: SetupModel()) {}, size: NSSize(width: 520, height: 560), to: directory.appendingPathComponent("setup.png"))
+    png(AppIcon().scaleEffect(0.25), size: NSSize(width: 256, height: 256), to: directory.appendingPathComponent("icon.png"))
   }
 }
 
@@ -499,6 +503,9 @@ MainActor.assumeIsolated {
   if let index = arguments.firstIndex(of: "--render"), arguments.count > index + 1 {
     Render.all(to: URL(fileURLWithPath: arguments[index + 1]))
     exit(0)
+  }
+  if let index = arguments.firstIndex(of: "--icon"), arguments.count > index + 1 {
+    exit(AppIcon.iconset(at: URL(fileURLWithPath: arguments[index + 1])) ? 0 : 1)
   }
   if let index = arguments.firstIndex(of: "--smoke-hooks"), arguments.count > index + 1 {
     let directory = URL(fileURLWithPath: arguments[index + 1])

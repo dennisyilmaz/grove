@@ -7,7 +7,8 @@
 `apps/tab` is Grove, the macOS app: an edge tab and a panel, native Swift, no web UI. It runs
 sessions itself over Claude Code's stream-json pipe, and reaches sessions in the user's terminals
 through hooks (`Grove --hook <event>` over `~/.grove/tab.sock`) and Ghostty's AppleScript.
-Build and sign with `apps/tab/scripts/bundle.sh`. Check with `swift test`,
+Build and sign with `apps/tab/scripts/bundle.sh`; publish with `apps/tab/scripts/release.sh <version>`
+(notarized `Grove.dmg` on GitHub Releases). Check with `swift test`,
 `Grove --smoke <dir>` and `Grove --smoke-hooks <dir>`; both drive a real Claude session.
 Spec: `docs/grove-tab.md`.
 
