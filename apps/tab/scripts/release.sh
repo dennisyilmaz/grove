@@ -20,25 +20,40 @@ if [[ -n "$(git status --porcelain -- . ../../README.md)" ]]; then
   echo "Commit your changes first: the release is tagged on the pushed commit."
   exit 1
 fi
+# Apple's notary, ticket and timestamp services time out now and then; each step is retried with a growing wait.
+retry() {
+  for attempt in 1 2 3 4 5 6; do
+    "$@" && return 0
+    (( attempt == 6 )) && return 1
+    echo "Retrying in $((attempt * 10)) s"
+    sleep $((attempt * 10))
+  done
+}
+
+notarize() {
+  local log=$work/notary-${1:t}.log
+  retry xcrun notarytool submit "$1" --keychain-profile "$profile" --wait 2>&1 | tee "$log"
+  if ! grep -q "status: Accepted" "$log"; then
+    echo "Apple did not accept ${1:t}. See: xcrun notarytool log <id> --keychain-profile $profile"
+    exit 1
+  fi
+}
+
 GROVE_VERSION=$version scripts/bundle.sh
 identity=$(security find-identity -v -p codesigning | awk -F'"' '/Developer ID Application/ {print $2; exit}')
 work=.build/release-$version
 rm -rf "$work" && mkdir -p "$work/disk"
 
 ditto -c -k --keepParent .build/Grove.app "$work/Grove.zip"
-xcrun notarytool submit "$work/Grove.zip" --keychain-profile "$profile" --wait
-xcrun stapler staple .build/Grove.app
+notarize "$work/Grove.zip"
+retry xcrun stapler staple .build/Grove.app
 
 cp -R .build/Grove.app "$work/disk/Grove.app"
 ln -s /Applications "$work/disk/Applications"
 hdiutil create -volname Grove -srcfolder "$work/disk" -ov -format UDZO "$work/Grove.dmg"
-for attempt in 1 2 3 4 5; do
-  codesign --force --timestamp --sign "$identity" "$work/Grove.dmg" && break
-  (( attempt == 5 )) && exit 1
-  sleep $((attempt * 3))
-done
-xcrun notarytool submit "$work/Grove.dmg" --keychain-profile "$profile" --wait
-xcrun stapler staple "$work/Grove.dmg"
+retry codesign --force --timestamp --sign "$identity" "$work/Grove.dmg"
+notarize "$work/Grove.dmg"
+retry xcrun stapler staple "$work/Grove.dmg"
 
 spctl --assess --type execute -vv .build/Grove.app
 spctl --assess --type open --context context:primary-signature -vv "$work/Grove.dmg"
