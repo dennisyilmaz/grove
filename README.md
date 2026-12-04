@@ -1,64 +1,115 @@
-# Grove
+<p align="center">
+  <img src="docs/images/icon.png" width="128" height="128" alt="Grove">
+</p>
 
-One small tab for every Claude Code agent running on your Mac.
+<h1 align="center">Grove</h1>
 
-Grove sits at the edge of the screen. When an agent stops and needs something from you, the tab
-turns orange. Press Option-Space, answer, and it carries on. You do not go looking through
-terminal tabs to find out who is stuck.
+<p align="center">
+  One small tab for every Claude Code agent on your Mac.<br>
+  See which one needs you, and give it what it needs in one step.
+</p>
 
-It runs on your own Claude Code install and subscription. There is no API key and no server.
+<p align="center">
+  <a href="https://github.com/dennisyilmaz/grove/releases/latest/download/Grove.dmg"><b>Download Grove for macOS</b></a>
+  ·
+  <a href="https://github.com/dennisyilmaz/grove/releases">All releases</a>
+</p>
 
-## What you get
+<p align="center">
+  <img src="docs/images/panel.png" width="400" alt="Grove's panel: a command waiting for approval, and every agent with its state">
+</p>
 
-- **Every agent in one list.** Sessions Grove runs, and the ones already open in your terminals.
-  Message any of them from the panel. For a terminal session, Grove types it into Ghostty for you.
-- **Conversations.** Click an agent to read what it has said, rendered as Markdown, and reply there.
-  Start a message with `!` to run a shell command in that agent's project.
-- **One card per stopped agent.** A permission, a choice, a question it asked in plain words, a
-  step only you can do, or an offer of what to do next. Each card is answered in one step.
-- **The keyboard path.** Option-Space, then Return to allow or Escape to deny. A command that
-  looks risky asks for Touch ID first.
-- **Sessions that survive.** Quit Grove or lose a session, and it offers to resume where it was.
-- **Memory between sessions.** The `grove` command keeps what a terminal knew across `/clear`.
+Running several Claude Code agents means tabbing through terminals to find the one that stopped
+to ask something. Grove sits at the right edge of the screen instead. When an agent needs you, the
+tab turns orange. Hover it to see who, or press **⌥Space**, answer, and the agent carries on.
+
+It drives your own signed-in Claude Code. There is no API key, no account and no server: nothing
+leaves your Mac except what Claude Code itself sends.
 
 ## Install
 
 1. Download **[Grove.dmg](https://github.com/dennisyilmaz/grove/releases/latest/download/Grove.dmg)**.
 2. Open it and drag Grove to Applications.
-3. Open Grove. A short setup checks for Claude Code, connects your terminal sessions, and can
-   start Grove when you log in.
+3. Open Grove. A short setup checks for Claude Code, connects the sessions in your terminals, and
+   can start Grove when you log in.
 
-Requires macOS 26 and a signed-in [Claude Code](https://claude.com/claude-code). Grove is signed
+Requires macOS 26 and [Claude Code](https://claude.com/claude-code), signed in. Grove is signed
 and notarized by Apple, and runs on Apple Silicon and Intel.
 
-Connecting terminal sessions adds three hooks to `~/.claude/settings.json`, with a backup beside
-it. They do nothing while Grove is closed. Disconnect them from Grove's setup (… menu, Set Up Grove).
+## What it does
 
-The optional `grove` command line tool needs Node 24 and pnpm:
+<img src="docs/images/tab.png" width="372" align="right" alt="Hovering the tab shows every agent and what it is doing">
+
+- **Every agent in one place.** Sessions you start from Grove, and Claude Code already running in
+  your terminals, with what each is doing right now.
+- **Approvals you can read.** A command is shown exactly as it will run, with risky parts such as
+  `--force` or `rm -rf` marked. An edit is shown as a diff.
+- **Touch ID, no clicking.** When an agent is blocked, the system Touch ID prompt appears on its
+  own with the request beside it. Touch the sensor to allow; nothing needs focus.
+- **Questions answered in one step.** Multiple-choice questions, plans, and questions asked in
+  plain words each get a card with the answer one keystroke away.
+- **Conversations.** Open an agent to read its conversation, rendered as Markdown with each tool
+  step expandable, and message it. Start a message with `!` to run a shell command in its project.
+- **Stop and end.** Stop a turn with ⌘., or end an agent outright, whether Grove started it or it
+  runs in a terminal.
+- **Sessions that survive.** If Grove quits or a session dies, Grove offers to resume it where it was.
+
+<br clear="right">
+
+<p align="center">
+  <img src="docs/images/approval.png" width="600" alt="An edit approval: only the changed lines, with the unchanged ones folded">
+</p>
+
+## How it works
+
+- **Sessions Grove starts** run Claude Code's `stream-json` mode, so every permission prompt,
+  question and reply comes straight to Grove.
+- **Sessions in your terminals** are found through Claude Code's own registry in
+  `~/.claude/sessions`. When you press Connect in setup, Grove adds three hooks to
+  `~/.claude/settings.json` (with a backup beside it): permission requests, turn ends and new
+  prompts reach Grove over a local socket. While Grove is closed the hooks do nothing and Claude
+  Code asks in the terminal as usual.
+- **Messages to a terminal session** are typed into its terminal. This works with
+  [Ghostty](https://ghostty.org); macOS asks once for permission.
+- **Grove never decides for you.** A request is answered only after you act, and the full command
+  is always shown. An on-device estimate, using Apple Intelligence when it is available, can only
+  add a Touch ID step, never skip one.
+
+## Keyboard
+
+| Key | What it does |
+| --- | --- |
+| ⌥Space | Open or close Grove |
+| Return | Allow the request in front (Touch ID first when it looks risky) |
+| Escape | Deny it, or close the panel |
+| 1 to 9 | Pick an answer to a question |
+| ⌘. | Stop the current turn of a session Grove started |
+
+## Uninstall
+
+Open Grove's **…** menu, choose **Set Up Grove…**, and press **Disconnect Terminal Sessions**.
+Then quit Grove and move it to the Trash.
+
+## Build from source
+
+Needs Xcode 26 or later.
 
 ```sh
-pnpm install && pnpm build
-node apps/cli/scripts/install.mjs   # links ~/.local/bin/grove and installs its hooks
+cd apps/tab
+swift test                       # unit tests
+scripts/bundle.sh --install      # signed, universal Grove.app, copied to ~/Applications and opened
+Grove --smoke <folder>           # a session Grove runs, end to end, on real Claude Code
+Grove --smoke-hooks <folder>     # a terminal-style session reaching Grove through its hooks
+scripts/release.sh 0.1.1         # notarized Grove.dmg, published to GitHub Releases
 ```
-
-## Layout
 
 | Path | What it is |
 | --- | --- |
 | `apps/tab` | Grove, the macOS app. Swift, AppKit and SwiftUI. |
-| `apps/cli` | The `grove` command: handoff, agent list, project memory. No runtime dependencies. |
+| `apps/cli` | The optional `grove` command: session handoff across `/clear`, and project memory. |
 | `docs` | The spec. Start with [docs/grove-tab.md](docs/grove-tab.md). |
 
-## Development
-
-```sh
-cd apps/tab && swift test        # unit tests
-apps/tab/scripts/bundle.sh       # signed, universal .build/Grove.app; --install copies and opens it
-Grove --smoke <folder>           # a session Grove runs, end to end, on real Claude Code
-Grove --smoke-hooks <folder>     # a terminal-style session reaching Grove through hooks
-apps/tab/scripts/release.sh 0.1.0  # notarized Grove.dmg on GitHub Releases
-pnpm test                        # command line tool tests
-pnpm check                       # lint and typecheck
-```
+The `grove` command needs Node 24 and pnpm: `pnpm install && pnpm build`, then
+`node apps/cli/scripts/install.mjs`. `pnpm test` and `pnpm check` cover it.
 
 [AGENTS.md](AGENTS.md) has the rules for agents working in this repository.
