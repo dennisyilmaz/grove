@@ -482,7 +482,7 @@ enum Render {
     }
     png(PanelView(store: store), size: NSSize(width: 400, height: 640), to: directory.appendingPathComponent("panel-conversation.png"))
     png(SetupView(model: SetupModel()) {}, size: NSSize(width: 520, height: 560), to: directory.appendingPathComponent("setup.png"))
-    png(AppIcon().scaleEffect(0.25), size: NSSize(width: 256, height: 256), to: directory.appendingPathComponent("icon.png"))
+    png(HStack(spacing: 0) { AppIcon().scaleEffect(0.25).frame(width: 256, height: 256); AppIcon().scaleEffect(1.0 / 32).frame(width: 32, height: 32) }, size: NSSize(width: 288, height: 256), to: directory.appendingPathComponent("icon.png"))
   }
 }
 
