@@ -5,10 +5,16 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 version=${1:?usage: scripts/release.sh <version>, for example 0.1.0}
 profile=${GROVE_NOTARY_PROFILE:-grove}
+team=$(security find-identity -v -p codesigning | sed -n 's/.*Developer ID Application: .*(\([A-Z0-9]*\)).*/\1/p' | head -1)
 if ! xcrun notarytool history --keychain-profile "$profile" >/dev/null 2>&1; then
-  echo "No notary credentials named '$profile'. Save them once with:"
-  echo "  xcrun notarytool store-credentials $profile --apple-id <your Apple ID> --team-id <your team ID>"
-  exit 1
+  if [[ ! -t 0 ]]; then
+    echo "No notary credentials yet. Run this script in a terminal once to save them."
+    exit 1
+  fi
+  echo "First release on this Mac: Apple needs your Apple ID and an app-specific password"
+  echo "(make one at https://account.apple.com, Sign-In and Security, App-Specific Passwords)."
+  read "apple_id?Apple ID email: "
+  xcrun notarytool store-credentials "$profile" --apple-id "$apple_id" --team-id "$team"
 fi
 if [[ -n "$(git status --porcelain -- . ../../README.md)" ]]; then
   echo "Commit your changes first: the release is tagged on the pushed commit."
