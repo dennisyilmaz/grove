@@ -32,7 +32,11 @@ xcrun stapler staple .build/Grove.app
 cp -R .build/Grove.app "$work/disk/Grove.app"
 ln -s /Applications "$work/disk/Applications"
 hdiutil create -volname Grove -srcfolder "$work/disk" -ov -format UDZO "$work/Grove.dmg"
-codesign --force --timestamp --sign "$identity" "$work/Grove.dmg"
+for attempt in 1 2 3 4 5; do
+  codesign --force --timestamp --sign "$identity" "$work/Grove.dmg" && break
+  (( attempt == 5 )) && exit 1
+  sleep $((attempt * 3))
+done
 xcrun notarytool submit "$work/Grove.dmg" --keychain-profile "$profile" --wait
 xcrun stapler staple "$work/Grove.dmg"
 

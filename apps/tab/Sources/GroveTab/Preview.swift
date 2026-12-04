@@ -129,7 +129,7 @@ struct RequestPreview: View {
           Text(purpose).fixedSize(horizontal: false, vertical: true)
         }
         scrolling {
-          (Text("$ ").foregroundStyle(.secondary) + Text(Diff.styled(command)))
+          Text("\(Text("$ ").foregroundStyle(.secondary))\(Text(Diff.styled(command)))")
             .font(.system(size: 12 * scale, design: .monospaced))
             .textSelection(.enabled)
             .frame(maxWidth: .infinity, alignment: .leading)

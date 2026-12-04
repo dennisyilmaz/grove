@@ -36,7 +36,13 @@ cat > "$app/Contents/Info.plist" <<PLIST
 PLIST
 identity=$(security find-identity -v -p codesigning | awk -F'"' '/Developer ID Application/ {print $2; exit}')
 if [[ -n "$identity" ]]; then
-  codesign --force --options runtime --timestamp --entitlements scripts/Grove.entitlements --sign "$identity" "$app"
+  # Apple's timestamp server drops requests now and then; a retry is enough.
+  for attempt in 1 2 3 4 5; do
+    codesign --force --options runtime --timestamp --entitlements scripts/Grove.entitlements --sign "$identity" "$app" && break
+    (( attempt == 5 )) && exit 1
+    echo "Signing failed, retrying in $((attempt * 3)) s"
+    sleep $((attempt * 3))
+  done
 else
   codesign --force --sign - "$app"
 fi
