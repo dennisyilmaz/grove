@@ -2,7 +2,7 @@
   "vcs": { "enabled": true, "clientKind": "git", "useIgnoreFile": true },
   "files": {
     "ignoreUnknown": true,
-    "includes": ["**", "!packages/desktop/src-tauri/gen/**"]
+    "includes": ["**", "!research"]
   },
   "formatter": {
     "enabled": true,
