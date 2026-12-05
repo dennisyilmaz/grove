@@ -1,6 +1,7 @@
 import AppKit
 import ServiceManagement
 import SwiftUI
+import UserNotifications
 
 /// Grove's entries in Claude Code's settings: the three hooks that let terminal sessions reach the tab.
 enum HookSettings {
@@ -102,6 +103,23 @@ final class SetupModel: ObservableObject {
   @Published var opensAtLogin = SetupModel.loginItemEnabled
   @Published var problem: String?
   @Published var checking = false
+  @Published var notifications: UNAuthorizationStatus?
+
+  init() {
+    guard Bundle.main.bundleIdentifier != nil else { return }
+    Task { notifications = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus }
+  }
+
+  func allowNotifications() {
+    Task {
+      if notifications == .denied {
+        NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.Notifications-Settings.extension")!)
+        return
+      }
+      _ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge])
+      notifications = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus
+    }
+  }
 
   var connected: Bool { hooks == Install.binary }
   var stale: Bool { hooks != nil && !connected }
@@ -195,6 +213,17 @@ struct SetupView: View {
           }
           if model.connected {
             Button("Disconnect Terminal Sessions") { model.connect(false) }.buttonStyle(.link).font(.caption).padding(.leading, 32)
+          }
+          Divider()
+          step(
+            done: model.notifications == .authorized,
+            title: model.notifications == .authorized ? "Notifications are on" : "Turn on notifications",
+            detail: model.notifications == .denied
+              ? "They are off for Grove in System Settings. Questions from agents then wait in Grove's panel."
+              : "When an agent asks you something, reply right from the notification."
+          ) {
+            Button(model.notifications == .denied ? "Open Settings" : "Allow", action: model.allowNotifications)
+              .buttonStyle(.borderedProminent)
           }
         }
         .padding(6)

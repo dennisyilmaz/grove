@@ -25,6 +25,7 @@ struct PanelView: View {
       messageBar
     }
     .frame(width: 400)
+    .onChange(of: store.focusRequest) { messageFocused = true }
   }
 
   private var header: some View {

@@ -104,6 +104,63 @@ final class DiffTests: XCTestCase {
   }
 }
 
+@MainActor
+final class NotifierTests: XCTestCase {
+  func choice(_ questions: [[String: Any]]) -> Card {
+    Card.request(id: "c1", sessionID: "s1", agentName: "web", tool: "AskUserQuestion", input: ["questions": questions])
+  }
+
+  func testQuestionsAndStopsNotifyButPermissionsStayInGrove() {
+    let asking = Card(id: "a", sessionID: "s", agentName: "docs", kind: .asking, title: "is asking you something",
+      text: "I looked at both.\n\nShould the notebooks target **nbformat 4.5**?")
+    let plan = NotificationPlan.plan(for: asking)
+    XCTAssertEqual(plan?.body, "Should the notebooks target nbformat 4.5?")
+    XCTAssertEqual(plan?.replies, true)
+    XCTAssertNil(NotificationPlan.plan(for: Card.request(id: "p", sessionID: "s", agentName: "web", tool: "Bash", input: ["command": "ls"])))
+    let finished = Card(id: "n", sessionID: "s", agentName: "api", kind: .next, title: "finished", text: "Done.")
+    XCTAssertEqual(NotificationPlan.plan(for: finished)?.sound, false)
+  }
+
+  func testASingleChoiceBecomesButtonsAndOthersOpenGrove() {
+    let single = choice([["question": "Size?", "options": [["label": "Small"], ["label": "Large"]]]])
+    XCTAssertEqual(NotificationPlan.plan(for: single)?.options, ["Small", "Large"])
+    let multi = choice([["question": "Extras?", "multiSelect": true, "options": [["label": "Cheese"], ["label": "Ham"]]]])
+    XCTAssertEqual(NotificationPlan.plan(for: multi)?.options, [])
+  }
+
+  func testATypedReplyGoesToTheAgentsTerminal() async {
+    let store = Store(savedURL: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
+    var typed: [String] = []
+    store.typeIntoTerminal = { _, text in
+      typed.append(text)
+      return true
+    }
+    store.add(Card(id: "a", sessionID: "ttys001", agentName: "docs", kind: .asking, title: "is asking you something", text: "Which?"))
+    let notifier = Notifier(store: store)
+    await notifier.handle(cardID: "a", action: Notifier.replyAction, text: "the first one")
+    try? await Task.sleep(for: .milliseconds(50))
+    XCTAssertEqual(typed, ["the first one"])
+    XCTAssertTrue(store.cards.isEmpty)
+  }
+
+  func testAnAnswerButtonAnswersTheQuestion() {
+    let card = choice([["question": "Size?", "options": [["label": "Small"], ["label": "Large"]]]])
+    XCTAssertEqual(Notifier.answers(for: card, action: "option-1"), ["Size?": "Large"])
+    XCTAssertNil(Notifier.answers(for: card, action: "option-7"))
+    XCTAssertNil(Notifier.answers(for: card, action: Notifier.replyAction))
+  }
+
+  func testClickingOpensTheCard() async {
+    let store = Store(savedURL: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
+    store.add(Card(id: "a", sessionID: "s", agentName: "docs", kind: .asking, title: "", text: "Which?"))
+    let notifier = Notifier(store: store)
+    var opened: String?
+    notifier.open = { opened = $0.id }
+    await notifier.handle(cardID: "a", action: "com.apple.UNNotificationDefaultActionIdentifier", text: nil)
+    XCTAssertEqual(opened, "a")
+  }
+}
+
 final class HookSettingsTests: XCTestCase {
   func file(_ text: String?) throws -> URL {
     let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString).appendingPathComponent("settings.json")

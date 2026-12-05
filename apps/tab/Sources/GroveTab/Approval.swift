@@ -48,6 +48,8 @@ struct ApprovalView: View {
     }
     .padding(16)
     .frame(width: 580)
+    .contentShape(.rect(cornerRadius: 20))
+    .onTapGesture(perform: open)
     .glassEffect(.regular, in: .rect(cornerRadius: 20))
     .shadow(color: .black.opacity(0.3), radius: 14, y: 6)
     .padding(24)
@@ -63,6 +65,7 @@ final class ApprovalHUD {
   private var cardID: String?
   private var context: LAContext?
   var open: (Card) -> Void = { _ in }
+  var notifying: () -> Bool = { false }
 
   init(store: Store) {
     self.store = store
@@ -75,7 +78,9 @@ final class ApprovalHUD {
   }
 
   func sync(panelVisible: Bool) {
-    let card = panelVisible ? nil : store.cards.first { $0.blocking && $0.kind != .recovery }
+    let card = panelVisible ? nil : store.cards.first { card in
+      card.blocking && card.kind != .recovery && !(notifying() && NotificationPlan.plan(for: card) != nil)
+    }
     guard card?.id != cardID else { return }
     context?.invalidate()
     context = nil

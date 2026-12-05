@@ -183,6 +183,7 @@ final class Store: ObservableObject {
   @Published var hotKeyAvailable = true
   @Published var deliveryError: String?
   @Published var viewingID: String?
+  @Published var focusRequest = 0
   @Published var tabHovering = false
   @Published var echoes: [String: [String]] = [:]
   @Published var shellRuns: [String: [ShellRun]] = [:]

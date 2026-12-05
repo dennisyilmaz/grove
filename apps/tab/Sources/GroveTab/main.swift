@@ -22,6 +22,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
   static let margin: CGFloat = 28
   private var pointerMonitors: [Any?] = []
   private lazy var approvals = ApprovalHUD(store: store)
+  private lazy var notifier = Notifier(store: store)
   private var panelHome = NSPoint.zero
   private var reduceMotion: Bool { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
 
@@ -33,17 +34,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     statusItem.button?.action = #selector(togglePanel)
     registerHotKey()
     hooks.start(store: store)
-    approvals.open = { [weak self] card in
-      guard let self else { return }
-      if card.kind == .asking {
-        self.store.targetID = card.sessionID
-        self.store.viewingID = card.sessionID
-      } else {
-        self.store.viewingID = nil
-        self.store.bringToFront(card.id)
-      }
-      self.showPanel()
-    }
+    approvals.open = { [weak self] card in self?.open(card) }
+    approvals.notifying = { [weak self] in self?.notifier.authorized ?? false }
+    notifier.open = { [weak self] card in self?.open(card) }
+    notifier.start()
     installEditing()
     tab.ignoresMouseEvents = true
     pointerMonitors += [
@@ -130,7 +124,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     statusItem.button?.image = NSImage(systemSymbolName: "circle.hexagongrid.fill", accessibilityDescription: "Grove")
     statusItem.button?.title = blocking > 0 ? " \(blocking)" : ""
     approvals.sync(panelVisible: panel.isVisible)
+    notifier.sync(panelVisible: panel.isVisible)
     lastBlocking = blocking
+  }
+
+  /// Opens Grove where the card can be answered: a choice or permission in front, anything else in the agent's conversation, ready to type.
+  private func open(_ card: Card) {
+    if [.permission, .plan, .choice, .recovery].contains(card.kind) {
+      store.viewingID = nil
+      store.bringToFront(card.id)
+      showPanel()
+    } else {
+      store.targetID = card.sessionID
+      store.viewingID = card.sessionID
+      showPanel()
+      store.focusRequest += 1
+    }
   }
 
   @objc func togglePanel() {
